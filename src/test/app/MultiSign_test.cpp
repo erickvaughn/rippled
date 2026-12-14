@@ -1582,6 +1582,79 @@ public:
     }
 
     void
+    testRegularKeyRemoval(FeatureBitset features, KeyType type)
+    {
+        using namespace jtx;
+        testcase(
+            type == KeyType::Falcon ? "Falcon regular key removal"
+                                    : "ML-DSA-65 regular key removal");
+        Env env{*this, features};
+        Account const alice{"removeOwner"};
+        Account const bob{"removePayee"};
+        Account const key{type == KeyType::Falcon ? "removeFal" : "removeMl", type};
+        env.fund(XRP(1000), alice, bob);
+        env.close();
+        env(regkey(alice, key), Sig(alice));
+        env.close();
+        BEAST_EXPECT(env.le(alice)->getAccountID(sfRegularKey) == key.id());
+        env(pay(alice, bob, XRP(1)), Sig(key));
+        env.close();
+        BEAST_EXPECT(env.balance(bob) == XRP(1001));
+        env(regkey(alice, kDisabled), Sig(key));
+        env.close();
+        BEAST_EXPECT(!env.le(alice)->isFieldPresent(sfRegularKey));
+        auto const seq = env.seq(alice);
+        auto const funds = env.balance(alice);
+        env(pay(alice, bob, XRP(1)), Sig(key), Ter(tefBAD_AUTH));
+        env.close();
+        BEAST_EXPECT(env.seq(alice) == seq);
+        BEAST_EXPECT(env.balance(alice) == funds);
+        BEAST_EXPECT(env.balance(bob) == XRP(1001));
+        env(pay(alice, bob, XRP(1)), Sig(alice));
+        env.close();
+        BEAST_EXPECT(env.seq(alice) == seq + 1);
+        BEAST_EXPECT(env.balance(bob) == XRP(1002));
+    }
+
+    void
+    testMixedWeights(FeatureBitset features)
+    {
+        using namespace jtx;
+        testcase("Weighted mixed signer boundary");
+        Env env{*this, features};
+        Account const alice{"weightedOwner"};
+        Account const bob{"weightedPayee"};
+        Account const classic{"weightedClassic", KeyType::Secp256k1};
+        Account const fal{"weightedFal", KeyType::Falcon};
+        Account const ml{"weightedMl", KeyType::MLDSA65};
+        env.fund(XRP(1000), alice, bob);
+        env.close();
+        env(signers(alice, 3, {{classic, 1}, {fal, 1}, {ml, 2}}));
+        env.close();
+        auto const fee = env.current()->fees().base;
+        auto const seq = env.seq(alice);
+        auto const funds = env.balance(alice);
+        // Two signers with weight two cannot meet a quorum of three.
+        env(pay(alice, bob, XRP(1)), Msig(classic, fal), Fee(3 * fee), Ter(tefBAD_QUORUM));
+        env.close();
+        env(pay(alice, bob, XRP(1)),
+            Msig(ml, ml),
+            Fee(3 * fee),
+            Rpc("invalidTransaction", "fails local checks: Duplicate Signers not allowed."));
+        env.close();
+        BEAST_EXPECT(env.seq(alice) == seq);
+        BEAST_EXPECT(env.balance(alice) == funds);
+        BEAST_EXPECT(env.balance(bob) == XRP(1000));
+        // Same signer count with sufficient distinct weight.
+        env(pay(alice, bob, XRP(1)), Msig(classic, ml), Fee(3 * fee));
+        env.close();
+        env(pay(alice, bob, XRP(1)), Msig(fal, ml), Fee(3 * fee));
+        env.close();
+        BEAST_EXPECT(env.seq(alice) == seq + 2);
+        BEAST_EXPECT(env.balance(bob) == XRP(1002));
+    }
+
+    void
     testAll(FeatureBitset features)
     {
         testNoReserve(features);
@@ -1611,6 +1684,9 @@ public:
         auto const all = testableAmendments();
 
         testAll(all);
+        testRegularKeyRemoval(all, KeyType::Falcon);
+        testRegularKeyRemoval(all, KeyType::MLDSA65);
+        testMixedWeights(all);
 
         testSignerListSetFlags(all - fixInvalidTxFlags);
         testSignerListSetFlags(all);

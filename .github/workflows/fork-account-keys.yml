@@ -1,0 +1,61 @@
+name: Fork-only account key tests
+
+on:
+  push:
+    branches: [qmit/alpha-weighted-keys]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-fork-account-keys-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fork-account-keys:
+    if: github.repository == 'erickvaughn/rippled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    container:
+      image: ghcr.io/xrplf/xrpld/nix-ubuntu@sha256:87a1c55fa7461f68afecab1227a0076ab3487618886010555ac3d668cdcfcf5c
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and verify account key tests
+        run: |
+          set -euo pipefail
+          export CC=clang CXX=clang++ CONAN_HOME="$PWD/.ci-conan"
+          JOBS=3
+          LOGS="$PWD/fork-results"
+          mkdir -p "$LOGS" "$CONAN_HOME"
+          clang-format --dry-run --Werror src/test/app/MultiSign_test.cpp src/test/overlay/UOVPeerGate_test.cpp
+          ./conan/init.sh
+          conan export external/lether
+          conan profile show --profile:all ci > "${LOGS}/conan-profile.txt"
+          conan install . --profile:all ci --build=missing \
+              --options:host='&:tests=True' --options:host='&:xrpld=True' \
+              --settings:all build_type=Release --conf:all tools.build:jobs="${JOBS}" \
+              --format=json > "${LOGS}/conan-graph.json"
+          cmake -S . -B build -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE=build/generators/conan_toolchain.cmake \
+              -DCMAKE_BUILD_TYPE=Release -Dxrpld=ON -Dtests=ON
+
+          cmake --build build --target xrpld --parallel "${JOBS}"
+          build/xrpld --unittest=xrpl.app.MultiSign --unittest-jobs=1 2>&1 | tee "${LOGS}/suite.log"
+          grep -E '1 suite, [1-9][0-9]* cases, [1-9][0-9]* tests total, 0 failures' "${LOGS}/suite.log"
+          for label in 'Falcon regular key removal' 'ML-DSA-65 regular key removal' 'Weighted mixed signer boundary'; do
+              test "$(grep -Fxc "xrpl.app.MultiSign ${label}" "${LOGS}/suite.log")" = 1
+          done
+      - name: Upload reproduction logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-fork-account-keys-${{ github.sha }}
+          path: fork-results/
+          retention-days: 30
+          if-no-files-found: warn

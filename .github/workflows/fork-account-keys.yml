@@ -30,6 +30,9 @@ jobs:
         run: |
           set -euo pipefail
           export CC=clang CXX=clang++ CONAN_HOME="$PWD/.ci-conan"
+          # Restrict Git trust to this checkout and this build step.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
+          git rev-parse --verify HEAD
           JOBS=3
           LOGS="$PWD/fork-results"
           mkdir -p "$LOGS" "$CONAN_HOME"

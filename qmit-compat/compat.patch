@@ -1,0 +1,17 @@
+diff --git a/src/test/overlay/UOVPeerGate_test.cpp b/src/test/overlay/UOVPeerGate_test.cpp
+index 8922f6a..df86f51 100644
+--- a/src/test/overlay/UOVPeerGate_test.cpp
++++ b/src/test/overlay/UOVPeerGate_test.cpp
+@@ -813,6 +813,12 @@ class UOVPeerGate_test : public beast::unit_test::Suite
+             return base_.succ(key, last);
+         }
+ 
++        [[nodiscard]] std::optional<key_type>
++        pred(key_type const& key, std::optional<key_type> const& first) const override
++        {
++            return base_.pred(key, first);
++        }
++
+         [[nodiscard]] SLE::const_pointer
+         read(Keylet const& k) const override
+         {

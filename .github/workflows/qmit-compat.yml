@@ -1,0 +1,40 @@
+name: Offline account compatibility
+on:
+  push:
+    branches: [qmit/phase2-compat]
+permissions:
+  contents: read
+jobs:
+  compile:
+    if: github.repository == 'erickvaughn/rippled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        pin: ['1ef37de1ff87c237b3f1657e6a7f2d97d11b909d', '5f17c293ab9a84bf7057388e1e1af7321a7593e3']
+    container:
+      image: ghcr.io/xrplf/xrpld/nix-ubuntu@sha256:87a1c55fa7461f68afecab1227a0076ab3487618886010555ac3d668cdcfcf5c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and run isolated native suites
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp qmit-compat/{AccountCompatibility_test.cpp,compat.patch,build.sh} /tmp/
+          mkdir /src
+          cd /src
+          git init -q
+          git fetch --depth=1 https://github.com/XRPLF/xrpld.git "${{ matrix.pin }}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${{ matrix.pin }}"
+          trap 'if [ -d evidence ]; then cp -r evidence "$GITHUB_WORKSPACE/results"; fi' EXIT
+          bash /tmp/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: suites-${{ matrix.pin }}
+          path: results/
+          retention-days: 30

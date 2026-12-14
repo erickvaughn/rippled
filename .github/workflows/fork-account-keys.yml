@@ -33,6 +33,12 @@ jobs:
           JOBS=3
           LOGS="$PWD/fork-results"
           mkdir -p "$LOGS" "$CONAN_HOME"
+          {
+              printf '%s\n' "$GITHUB_SHA"
+              sha256sum conan.lock src/test/app/MultiSign_test.cpp src/test/overlay/UOVPeerGate_test.cpp
+              clang++ --version
+              conan --version
+          } | tee "$LOGS/environment.txt"
           clang-format --dry-run --Werror src/test/app/MultiSign_test.cpp src/test/overlay/UOVPeerGate_test.cpp
           ./conan/init.sh
           conan export external/lether

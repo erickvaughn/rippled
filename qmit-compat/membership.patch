@@ -1,0 +1,79 @@
+--- a/src/test/app/ValidatorList_test.cpp
++++ b/src/test/app/ValidatorList_test.cpp
+@@ -4126,6 +4126,68 @@
+     }
+ 
+     void
++    testConfiguredMasterReplacement()
++    {
++        testcase("Configured master replacement preserves quorum but changes membership");
++        jtx::Env env(*this);
++        auto& app = env.app();
++        auto const original = randomKeyPair(KeyType::Secp256k1).first;
++        auto const replacement = randomKeyPair(KeyType::Dilithium).first;
++        std::vector<std::string> common;
++        HashSet<NodeID> unchanged;
++        for (int i = 0; i < 5; ++i)
++        {
++            auto const key = randomKeyPair(KeyType::Secp256k1).first;
++            common.push_back(toBase58(TokenType::NodePublic, key));
++            unchanged.insert(calcNodeID(key));
++        }
++
++        // Both peers see the same validators. Only one has loaded the new master.
++        auto seen = unchanged;
++        seen.insert(calcNodeID(replacement));
++        auto const checkPeer = [&](PublicKey const& configured, PublicKey const& other) {
++            ManifestCache manifests;
++            ValidatorList list(
++                manifests,
++                manifests,
++                env.timeKeeper(),
++                app.config().legacy(Sections::kDatabasePath),
++                env.journal);
++            auto keys = common;
++            keys.push_back(toBase58(TokenType::NodePublic, configured));
++            if (!BEAST_EXPECT(list.load({}, keys, {})))
++                return;
++            auto const update = [&] {
++                return list.updateTrusted(
++                    seen,
++                    env.timeKeeper().now(),
++                    app.getOPs(),
++                    app.getOverlay(),
++                    app.getHashRouter(),
++                    true);
++            };
++            auto expected = unchanged;
++            expected.insert(calcNodeID(configured));
++            auto const initial = update();
++            BEAST_EXPECT(initial.added == expected);
++            BEAST_EXPECT(initial.removed.empty());
++            auto const [quorum, trusted] = list.getQuorumKeys();
++            BEAST_EXPECT(quorum == unchanged.size());
++            BEAST_EXPECT(trusted == expected);
++            BEAST_EXPECT(list.trusted(configured));
++            BEAST_EXPECT(!list.trusted(other));
++
++            auto const repeated = update();
++            BEAST_EXPECT(repeated.added.empty());
++            BEAST_EXPECT(repeated.removed.empty());
++            BEAST_EXPECT(list.getQuorumKeys().second == expected);
++            BEAST_EXPECT(quorumKeysMatchTrusted(list));
++        };
++        checkPeer(original, replacement);
++        checkPeer(replacement, original);
++    }
++
++    void
+     testQuantumActivation()
+     {
+         testcase("Lists stored before featureQuantum are rebuilt when it is enabled");
+@@ -4479,6 +4541,7 @@
+         }
+         testQuantumGate();
+         testQuantumActivation();
++        testConfiguredMasterReplacement();
+         testCacheFileName();
+         testMalformedLists();
+     }

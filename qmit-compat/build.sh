@@ -4,7 +4,7 @@ export CC=clang CXX=clang++ CONAN_HOME="$PWD/.ci-conan"
 export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
 pin=$(git rev-parse HEAD)
 case "$pin" in
-  ab285170bf5f4440195e7f36e7bc7c85b6435025) ;;
+  36d57223e9503dcfef4175a89e5f087b66c8040d) ;;
   *) echo 'Unexpected source revision' >&2; exit 1 ;;
 esac
 test -z "$(git status --porcelain)"
